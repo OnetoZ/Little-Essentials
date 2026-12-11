@@ -84,6 +84,14 @@ router.post('/register', authLimiter, async (req, res, next) => {
       });
     }
 
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    if (adminEmail && email === adminEmail) {
+      return res.status(403).json({
+        success: false,
+        message: 'This email address is reserved for store administration.',
+      });
+    }
+
     if (password.length < 8 || password.length > 128) {
       return res.status(400).json({
         success: false,

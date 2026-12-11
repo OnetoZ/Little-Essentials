@@ -100,18 +100,43 @@ async function getCategories() {
 async function createProduct(productData) {
   const collection = await getCollection();
   const now = new Date();
+  const name = String(productData.name || '').trim();
+  if (!name) {
+    const err = new Error('Product name is required');
+    err.status = 400;
+    throw err;
+  }
+
+  let baseSlug = String(productData.slug || '').trim() ||
+    name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  if (!baseSlug) {
+    baseSlug = `product-${Date.now().toString(36)}`;
+  }
+
+  // Ensure slug uniqueness to prevent duplicate key errors
+  let slug = baseSlug;
+  const existing = await collection.findOne({ slug });
+  if (existing) {
+    slug = `${baseSlug}-${Date.now().toString(36)}`;
+  }
+
+  const images = Array.isArray(productData.images)
+    ? productData.images.map((u) => String(u || '').trim()).filter(Boolean)
+    : (productData.image ? [String(productData.image).trim()] : []);
 
   const doc = {
-    name: String(productData.name || '').trim(),
-    slug: String(productData.slug || '').trim() || String(productData.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    name,
+    slug,
     brand: String(productData.brand || '').trim(),
-    category: String(productData.category || '').trim(),
+    category: String(productData.category || 'General').trim() || 'General',
     description: String(productData.description || '').trim(),
     price: Math.max(0, Number(productData.price) || 0),
-    originalPrice: productData.originalPrice != null ? Number(productData.originalPrice) : null,
-    stock: Math.max(0, Number(productData.stock ?? productData.inventory ?? 0)),
+    originalPrice: productData.originalPrice != null && productData.originalPrice !== ''
+      ? Math.max(0, Number(productData.originalPrice))
+      : null,
+    stock: Math.max(0, Math.floor(Number(productData.stock ?? productData.inventory ?? 0) || 0)),
     sku: String(productData.sku || '').trim(),
-    images: Array.isArray(productData.images) ? productData.images : (productData.image ? [productData.image] : []),
+    images,
     variants: Array.isArray(productData.variants) ? productData.variants : [],
     isActive: productData.isActive !== false,
     rating: Number(productData.rating || 0),
@@ -126,10 +151,10 @@ async function createProduct(productData) {
 
 async function updateProduct(id, updates) {
   if (!id) return null;
-  const objectId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
-  if (!objectId) return null;
-
+  const objectId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : null;
   const collection = await getCollection();
+  const query = objectId ? { _id: objectId } : { slug: String(id) };
+
   const allowed = [
     'name', 'slug', 'brand', 'category', 'description',
     'price', 'originalPrice', 'stock', 'inventory', 'sku',
@@ -139,8 +164,16 @@ async function updateProduct(id, updates) {
   const sanitized = {};
   for (const key of allowed) {
     if (updates[key] !== undefined) {
-      if (key === 'price' || key === 'stock' || key === 'rating' || key === 'originalPrice') {
-        sanitized[key] = Number(updates[key]);
+      if (key === 'price' || key === 'rating') {
+        sanitized[key] = Math.max(0, Number(updates[key]) || 0);
+      } else if (key === 'originalPrice') {
+        sanitized[key] = updates[key] === null || updates[key] === '' ? null : Math.max(0, Number(updates[key]) || 0);
+      } else if (key === 'stock' || key === 'inventory') {
+        sanitized.stock = Math.max(0, Math.floor(Number(updates[key]) || 0));
+      } else if (key === 'images' && Array.isArray(updates[key])) {
+        sanitized.images = updates[key].map((u) => String(u || '').trim()).filter(Boolean);
+      } else if (key === 'isActive' || key === 'isNew') {
+        sanitized[key] = Boolean(updates[key]);
       } else {
         sanitized[key] = updates[key];
       }
@@ -149,21 +182,21 @@ async function updateProduct(id, updates) {
 
   sanitized.updatedAt = new Date();
 
-  await collection.updateOne(
-    { _id: objectId },
+  const res = await collection.updateOne(
+    query,
     { $set: sanitized }
   );
 
-  return collection.findOne({ _id: objectId });
+  if (res.matchedCount === 0) return null;
+  return collection.findOne(query);
 }
 
 async function deleteProduct(id) {
   if (!id) return false;
-  const objectId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : id;
-  if (!objectId) return false;
-
+  const objectId = typeof id === 'string' && ObjectId.isValid(id) ? new ObjectId(id) : null;
   const collection = await getCollection();
-  const res = await collection.deleteOne({ _id: objectId });
+  const query = objectId ? { _id: objectId } : { slug: String(id) };
+  const res = await collection.deleteOne(query);
   return res.deletedCount > 0;
 }
 

@@ -39,15 +39,25 @@ function WishlistProductCard({ handle }) {
   return <ProductCard product={product} />
 }
 
+const ADMIN_EMAIL = 'littleessentialsofficial@gmail.com'
+
 export default function Login() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { products } = useShopifyProducts({ first: 12 })
   const { user, token: customerToken, isAuthenticated, login, register, logout, recoverPassword, fetchOrders, fetchProfile, loading, error: authError } = useShopifyAuth()
-  const { login: adminLogin, exchangeCustomerToken } = useAdminAuth()
+  const {
+    login: adminLogin,
+    logout: adminLogout,
+    exchangeCustomerToken,
+    loading: adminLoading,
+    error: adminError,
+    clearError: clearAdminError,
+  } = useAdminAuth()
 
   const [tab, setTab] = useState('login')
   const [dashboardTab, setDashboardTab] = useState('overview')
+  const [localError, setLocalError] = useState(null)
 
   useEffect(() => {
     const tabParam = searchParams.get('tab')
@@ -147,29 +157,46 @@ export default function Login() {
     }
   }, [isAuthenticated, user?.email, customerToken, exchangeCustomerToken, navigate])
   
-  const setField = (key) => (event) =>
+  const setField = (key) => (event) => {
+    setLocalError(null)
+    clearAdminError()
     setForm((current) => ({
       ...current,
       [key]: key === 'password' ? event.target.value : sanitizeText(event.target.value),
     }))
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    setLocalError(null)
+    clearAdminError()
     try {
       const submitEmail = form.email.trim()
+      const isAdminEmail = submitEmail.toLowerCase() === ADMIN_EMAIL
+
       if (tab === 'login') {
-        if (submitEmail.toLowerCase() === 'littleessentialsofficial@gmail.com') {
+        if (isAdminEmail) {
+          // Route strictly through admin authentication; never fall back to customer login
+          logout()
           const isAdmin = await adminLogin(submitEmail, form.password)
           if (isAdmin) {
-            navigate('/admin')
-            return
+            navigate('/admin', { replace: true })
           }
+          return
         }
+
+        // Standard customer login -> normal shopping account
+        adminLogout()
         const res = await login(submitEmail, form.password)
         if (res && res.success) {
           navigate('/dashboard')
         }
       } else if (tab === 'register') {
+        if (isAdminEmail) {
+          setLocalError('This email address is reserved for Store Administration. Please use Sign In.')
+          return
+        }
+        adminLogout()
         const nameParts = form.name.split(' ')
         const firstName = nameParts[0]
         const lastName = nameParts.slice(1).join(' ') || '-'
@@ -186,6 +213,9 @@ export default function Login() {
       console.error('Auth error:', err)
     }
   }
+
+  const displayAuthError = localError || adminError || authError
+  const isAuthSubmitting = loading || adminLoading
 
   return (
     <main className={`${!isAuthenticated ? 'bg-espresso h-[100dvh] overflow-hidden px-4 pb-4 pt-[96px] sm:px-6 lg:px-8' : 'bg-cream min-h-screen pb-16'}`}>
@@ -932,9 +962,9 @@ export default function Login() {
                         )}
                       </div>
 
-                      {authError && (
+                      {displayAuthError && (
                         <p className="mb-4 text-center font-dm text-[12px] font-medium text-red-600">
-                          {authError}
+                          {displayAuthError}
                         </p>
                       )}
 
@@ -959,10 +989,10 @@ export default function Login() {
                       <button
                         className="group flex h-12 w-full items-center justify-center gap-2 rounded-full bg-mocha font-dm text-[14px] font-semibold text-cream transition-colors duration-250 hover:bg-espresso disabled:opacity-50"
                         type="submit"
-                        disabled={loading}
+                        disabled={isAuthSubmitting}
                       >
-                        {loading ? 'Processing...' : (tab === 'login' ? 'Sign In' : tab === 'forgot' ? 'Send Link' : 'Create Account')}
-                        {!loading && (
+                        {isAuthSubmitting ? 'Processing...' : (tab === 'login' ? 'Sign In' : tab === 'forgot' ? 'Send Link' : 'Create Account')}
+                        {!isAuthSubmitting && (
                           <ArrowRight
                             size={15}
                             className="transition-transform duration-250 group-hover:translate-x-1"

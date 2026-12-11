@@ -22,8 +22,10 @@ const adminRoutes = require('./routes/admin');
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-// Security headers
-app.use(helmet());
+// Security headers (allow cross-origin resource loading for uploaded media)
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 
 const allowedOrigins = [
   'http://localhost:5173',
@@ -69,6 +71,9 @@ app.get('/api/health', async (req, res) => {
     });
   }
 });
+
+// Serve local media uploads (used when Cloudflare R2 is paused/unconfigured)
+app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
 
 // Mount modules
 app.use('/api/auth', authRoutes);
