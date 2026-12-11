@@ -30,12 +30,14 @@ function RouteFallback() {
 
 
 import { useShopifyAuth } from './hooks/useCatalogAuth'
+import { useAdminAuth } from './hooks/useAdminAuth'
 import { Navigate } from 'react-router-dom'
 
 function AppRoutes() {
   const location = useLocation()
   const { isAuthenticated } = useShopifyAuth()
-  const hideChrome = location.pathname === '/login' && !isAuthenticated
+  const { isAuthenticated: isAdminAuthenticated } = useAdminAuth()
+  const hideChrome = location.pathname === '/login' && !isAuthenticated && !isAdminAuthenticated
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -74,9 +76,9 @@ function AppRoutes() {
               <Route path="/terms" element={<InfoPage />} />
               <Route path="/cookies" element={<InfoPage />} />
               <Route path="/order/:id/track" element={<OrderTracking />} />
-              <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />} />
-              <Route path="/dashboard" element={isAuthenticated ? <Login /> : <Navigate to="/login" replace />} />
-              <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/login" element={isAdminAuthenticated ? <Navigate to="/admin" replace /> : isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />} />
+              <Route path="/dashboard" element={isAdminAuthenticated && !isAuthenticated ? <Navigate to="/admin" replace /> : isAuthenticated ? <Login /> : <Navigate to="/login" replace />} />
+              <Route path="/admin" element={isAdminAuthenticated ? <AdminDashboard /> : <Navigate to="/login" replace />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </PageTransition>
